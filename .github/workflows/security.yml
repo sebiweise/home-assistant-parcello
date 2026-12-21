@@ -21,4 +21,4 @@ concurrency:
 
 jobs:
   scan:
-    uses: sebiweise/security-workflows/.github/workflows/scan.yml@v1.1.0
+    uses: sebiweise/security-workflows/.github/workflows/scan.yml@v1.1.2
