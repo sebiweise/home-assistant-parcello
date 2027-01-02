@@ -68,6 +68,7 @@ EVENT_STATUS_CHANGED: Final = "parcello_status_changed"
 
 # Services
 SERVICE_ADD_PARCEL: Final = "add_parcel"
+SERVICE_GET_PARCELS: Final = "get_parcels"
 SERVICE_MARK_DELIVERED: Final = "mark_delivered"
 SERVICE_REMOVE_PARCEL: Final = "remove_parcel"
 SERVICE_UPDATE_PARCEL: Final = "update_parcel"

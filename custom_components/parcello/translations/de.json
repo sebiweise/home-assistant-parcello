@@ -200,6 +200,16 @@
         }
       }
     },
+    "get_parcels": {
+      "name": "Sendungen abrufen",
+      "description": "Gibt alle Sendungen der letzten Aktualisierung mit ihrem ganzen Sendungsverlauf zurück, auch zugestellte ohne Sensor.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Optional, sonst alle Konten."
+        }
+      }
+    },
     "mark_delivered": {
       "name": "Sendung als zugestellt markieren",
       "description": "Markiert eine Sendung als zugestellt, zum Beispiel wenn der Paketdienst die Zustellung nie gemeldet hat.",

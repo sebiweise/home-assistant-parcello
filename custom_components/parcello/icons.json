@@ -26,8 +26,9 @@
   },
   "services": {
     "add_parcel": { "service": "mdi:package-variant-closed-plus" },
+    "get_parcels": { "service": "mdi:package-variant" },
     "mark_delivered": { "service": "mdi:package-variant-closed-check" },
     "remove_parcel": { "service": "mdi:package-variant-closed-minus" },
-    "update_parcel": { "service": "mdi:package-variant" }
+    "update_parcel": { "service": "mdi:pencil" }
   }
 }

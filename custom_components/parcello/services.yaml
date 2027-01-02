@@ -39,6 +39,13 @@ add_parcel:
             - 4PX
             - IMILE
             - CAINIAO
+get_parcels:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: parcello
 mark_delivered:
   fields:
     config_entry_id:
