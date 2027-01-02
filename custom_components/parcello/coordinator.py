@@ -57,7 +57,8 @@ class ParcelloCoordinator(DataUpdateCoordinator[dict[str, Parcel]]):
             hass,
             _LOGGER,
             config_entry=entry,
-            name=f"{DOMAIN} {entry.title}",
+            # Home Assistant logs the name; the title is the email address.
+            name=f"{DOMAIN} {entry.entry_id}",
             update_interval=timedelta(minutes=minutes),
         )
         self.client = client

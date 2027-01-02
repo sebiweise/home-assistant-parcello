@@ -687,6 +687,57 @@ async def test_diagnostics(
     assert diagnostics["parcels"][0]["raw"]["carrier"] == "DHL"
 
 
+async def test_diagnostics_hide_unknown_fields(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Of fields the integration does not know only the type is shown."""
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        [
+            _parcel(
+                receiver="Max Muster",
+                zip=50667,
+                verlauf=json.dumps([{"text": "Bei Nachbar Meier", "code": "C1"}]),
+                is_express=False,
+                note="",
+            )
+        ],
+    )
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    raw = diagnostics["parcels"][0]["raw"]
+    assert raw["receiver"] == "<str>"
+    assert raw["zip"] == "<int>"
+    assert raw["verlauf"] == [{"text": "<str>", "code": "C1"}]
+    assert raw["is_express"] is False
+    assert raw["note"] == ""
+    assert raw["currentState"] == 1
+    assert raw["prophesy_range"] == {"start": _ts(4), "end": _ts(6)}
+    assert raw["path"][0]["code"] == "CODE_IN_TRANSIT"
+
+
+async def test_logs_contain_no_personal_data(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Neither failed updates nor invalid parcels log personal data."""
+    caplog.set_level("DEBUG", logger="custom_components.parcello")
+    await _setup(hass, aioclient_mock, [_parcel(), {"name": "Max Muster"}])
+    await _update(hass, aioclient_mock, freezer, status=500)
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.parcello")
+    ]
+    assert any("Skipping an invalid parcel" in message for message in messages)
+    assert any("Error fetching parcello" in message for message in messages)
+    for message in messages:
+        for secret in (EMAIL, TOKEN, "Max Muster"):
+            assert secret not in message
+
+
 async def test_unload(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """The entry unloads."""
     entry = await _setup(hass, aioclient_mock)
