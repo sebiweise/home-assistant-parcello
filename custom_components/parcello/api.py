@@ -193,7 +193,7 @@ def _str(value: Any) -> str | None:
 def _int(value: Any) -> int | None:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -208,20 +208,32 @@ def decode_json(value: Any) -> Any:
 
 
 def _timestamp(value: Any) -> datetime | None:
-    """Parse seconds or milliseconds since the epoch or a date string."""
-    if isinstance(value, str) and not value.strip().lstrip("-").isdigit():
-        parsed = dt_util.parse_datetime(value.strip())
-        if parsed is None:
-            return None
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
-        return parsed
-    number = _int(value)
-    if not number or number < 0:
+    """Parse seconds or milliseconds since the epoch or a date string.
+
+    A broken time is None, so that it does not cost the whole parcel.
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return _parse_date(value) if isinstance(value, str) else None
+    if not number > 0:  # also NaN
         return None
     if number > 100_000_000_000:  # milliseconds
-        number //= 1000
-    return dt_util.utc_from_timestamp(number)
+        number /= 1000
+    try:
+        return dt_util.utc_from_timestamp(int(number))
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _parse_date(text: str) -> datetime | None:
+    try:
+        parsed = dt_util.parse_datetime(text.strip())
+    except ValueError:
+        return None
+    if parsed is not None and parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+    return parsed
 
 
 def _parse_events(value: Any) -> tuple[ParcelEvent, ...]:
@@ -472,7 +484,7 @@ async def _async_request(
                 method, url, params=params, headers=headers, json=json_body
             ) as resp:
                 status = resp.status
-                body = await resp.text()
+                body = await resp.text(errors="replace")
     except (TimeoutError, aiohttp.ClientError) as err:
         # aiohttp includes the request URL (with the token or credentials)
         # in some errors, so the message is redacted and the cause not
@@ -482,7 +494,11 @@ async def _async_request(
         ) from None
 
     _LOGGER.debug("%s %s answered with HTTP %s", method, path.split("/")[1], status)
-    if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+    # A 403 without JSON comes from a proxy or firewall in front of the API
+    # (assumption), which says nothing about the token.
+    if status == HTTPStatus.UNAUTHORIZED or (
+        status == HTTPStatus.FORBIDDEN and isinstance(decode_json(body), dict)
+    ):
         raise ParcelloAuthError("Parcello rejected the login or the token")
     if status == HTTPStatus.CONFLICT:
         raise ParcelloAlreadyTrackedError("The parcel is already tracked")
