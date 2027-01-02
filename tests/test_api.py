@@ -132,6 +132,59 @@ def test_parse_incomplete_parcel() -> None:
     assert parcel.status is None
 
 
+@pytest.mark.parametrize(
+    "value",
+    [10**25, 10**17, float("inf"), float("nan"), -1, "2026-13-45T10:00:00", "soon"],
+)
+def test_parse_broken_time(value: object) -> None:
+    """A broken time does not cost the whole parcel."""
+    parcel = Parcel.from_api(
+        _parcel(
+            path=[{"code": "CODE_IN_TRANSIT", "msg": "Unterwegs", "date": value}],
+            prophesy_range={"start": value, "end": 1767261600},
+        )
+    )
+    assert parcel.status == STATUS_IN_TRANSIT
+    assert parcel.last_event.message == "Unterwegs"
+    assert parcel.last_event.timestamp is None
+    assert parcel.delivery_start is None
+    assert parcel.delivery_end == datetime(2026, 1, 1, 10, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [1767261600, 1767261600000, "1767261600", "1767261600.0", "2026-01-01T10:00:00Z"],
+)
+def test_parse_time_formats(value: object) -> None:
+    """Seconds, milliseconds and date strings are understood."""
+    parcel = Parcel.from_api(_parcel(prophesy_range={"end": value}))
+    assert parcel.delivery_end == datetime(2026, 1, 1, 10, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        ({"status": 401}, ParcelloAuthError),
+        ({"status": 403, "json": {"message": "forbidden"}}, ParcelloAuthError),
+        ({"status": 403, "text": "<html>Access denied</html>"}, ParcelloApiError),
+        ({"status": 403}, ParcelloApiError),
+        ({"status": 200, "content": b"\xff\xfe"}, ParcelloApiError),
+    ],
+)
+async def test_error_responses(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    response: dict,
+    error: type[ParcelloApiError],
+) -> None:
+    """Only an answer of the API itself rejects the token."""
+    aioclient_mock.get(f"{API_URL}/user/u1/parcels-without-crawling", **response)
+    client = ParcelloApiClient(async_get_clientsession(hass), "u1", "t")
+    with pytest.raises(ParcelloApiError) as exc_info:
+        await client.async_get_parcels()
+    assert exc_info.type is error
+
+
 async def test_login(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """The login sends the base64 encoded credentials."""
     credentials = base64.b64encode(b"a@example.com:pw").decode()
