@@ -641,6 +641,65 @@ async def test_add_parcel_error(
     assert exc_info.value.translation_key == "api_error"
 
 
+async def test_add_parcel_tracking_fails(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A parcel that was added is no error, even if tracking it fails."""
+    await _setup(hass, aioclient_mock, [])
+    aioclient_mock.post(f"{API_URL}/user/{USER_ID}/add/parcel", json={})
+    aioclient_mock.get(re.compile(rf"/user/{USER_ID}/parcel/"), status=500)
+    result = await hass.services.async_call(
+        DOMAIN,
+        "add_parcel",
+        {"tracking_id": "123", "carrier": "DHL"},
+        blocking=True,
+        return_response=True,
+    )
+    assert result["parcel_id"].startswith(f"{USER_ID}_p")
+
+
+async def test_service_with_rejected_token(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A token rejected during a service call asks for a new login."""
+    await _setup(hass, aioclient_mock, [])
+    aioclient_mock.post(f"{API_URL}/user/{USER_ID}/add/parcel", status=401)
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN,
+            "add_parcel",
+            {"tracking_id": "123", "carrier": "DHL"},
+            blocking=True,
+        )
+    assert exc_info.value.translation_key == "invalid_auth"
+    await hass.async_block_till_done()
+    (flow,) = hass.config_entries.flow.async_progress()
+    assert flow["step_id"] == "reauth_confirm"
+
+
+async def test_remove_parcel_partly_fails(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Parcels deleted before an error lose their sensor right away."""
+    parcels = [
+        _parcel(trackingid="123"),
+        _parcel("u1_p2", name="Buch", trackingid="123"),
+    ]
+    await _setup(hass, aioclient_mock, parcels)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PARCELS_URL, json=parcels[1:])
+    aioclient_mock.delete(f"{API_URL}/user/{USER_ID}/parcel/u1_p1/delete", json={})
+    aioclient_mock.delete(f"{API_URL}/user/{USER_ID}/parcel/u1_p2/delete", status=500)
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN, "remove_parcel", {"tracking_id": "123"}, blocking=True
+        )
+    assert exc_info.value.translation_key == "api_error"
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.parcello_schuhe") is None
+    assert hass.states.get("sensor.parcello_buch")
+
+
 async def test_remove_parcel(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
