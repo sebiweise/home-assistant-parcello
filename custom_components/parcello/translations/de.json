@@ -15,6 +15,14 @@
         "data": {
           "password": "Passwort"
         }
+      },
+      "reconfigure": {
+        "title": "Parcello-Anmeldung ändern",
+        "description": "Melde dich erneut mit demselben Parcello-Konto an, zum Beispiel nach einer Änderung der E-Mail-Adresse oder des Passworts.",
+        "data": {
+          "email": "E-Mail",
+          "password": "Passwort"
+        }
       }
     },
     "error": {
@@ -24,6 +32,7 @@
     "abort": {
       "already_configured": "Dieses Parcello-Konto ist bereits eingerichtet.",
       "reauth_successful": "Erneut angemeldet.",
+      "reconfigure_successful": "Die Anmeldung wurde geändert.",
       "wrong_account": "Das ist ein anderes Parcello-Konto."
     }
   },

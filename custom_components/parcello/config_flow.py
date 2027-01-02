@@ -50,6 +50,12 @@ PASSWORD_SELECTOR = selector.TextSelector(
         type=selector.TextSelectorType.PASSWORD, autocomplete="current-password"
     )
 )
+LOGIN_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_EMAIL): EMAIL_SELECTOR,
+        vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+    }
+)
 SCAN_INTERVAL_SELECTOR = selector.NumberSelector(
     selector.NumberSelectorConfig(
         min=MIN_SCAN_INTERVAL,
@@ -115,13 +121,7 @@ class ParcelloConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(
-                    {
-                        vol.Required(CONF_EMAIL): EMAIL_SELECTOR,
-                        vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
-                    }
-                ),
-                {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)},
+                LOGIN_SCHEMA, {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}
             ),
             errors=errors,
         )
@@ -146,8 +146,8 @@ class ParcelloConfigFlow(ConfigFlow, domain=DOMAIN):
             if credentials is not None:
                 await self.async_set_unique_id(credentials.user_id)
                 self._abort_if_unique_id_mismatch(reason="wrong_account")
-                return self.async_update_reload_and_abort(
-                    entry, data_updates={CONF_TOKEN: credentials.token}
+                return self._async_finish_login(
+                    entry, email, credentials, "reauth_successful"
                 )
 
         return self.async_show_form(
@@ -156,6 +156,57 @@ class ParcelloConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"email": email},
             errors=errors,
         )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Log in again, also with a changed email address."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            email = user_input[CONF_EMAIL].strip()
+            credentials = await self._async_login(
+                email, user_input[CONF_PASSWORD], errors
+            )
+            if credentials is not None:
+                await self.async_set_unique_id(credentials.user_id)
+                self._abort_if_unique_id_mismatch(reason="wrong_account")
+                return self._async_finish_login(
+                    entry, email, credentials, "reconfigure_successful"
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                LOGIN_SCHEMA,
+                {CONF_EMAIL: (user_input or entry.data).get(CONF_EMAIL)},
+            ),
+            errors=errors,
+        )
+
+    @callback
+    def _async_finish_login(
+        self,
+        entry: ConfigEntry,
+        email: str,
+        credentials: ParcelloCredentials,
+        reason: str,
+    ) -> ConfigFlowResult:
+        """Store the new login and reload the entry once.
+
+        async_update_reload_and_abort would reload it a second time, next to
+        the update listener of a loaded entry.
+        """
+        # Keep a title the user has changed.
+        title = email if entry.title == entry.data[CONF_EMAIL] else entry.title
+        changed = self.hass.config_entries.async_update_entry(
+            entry,
+            title=title,
+            data={**entry.data, CONF_EMAIL: email, CONF_TOKEN: credentials.token},
+        )
+        if not (changed and entry.update_listeners):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason=reason)
 
     @staticmethod
     @callback
