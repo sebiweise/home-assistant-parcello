@@ -63,6 +63,21 @@ def _next_delivery(coordinator: ParcelloCoordinator) -> Parcel | None:
     return min(upcoming, key=lambda parcel: parcel.delivery_start, default=None)
 
 
+def _deliveries_today(coordinator: ParcelloCoordinator) -> list[Parcel]:
+    """Return the expected parcels which may be delivered today."""
+    today = dt_util.now().date()
+
+    def _is_today(parcel: Parcel) -> bool:
+        if parcel.status == STATUS_OUT_FOR_DELIVERY:
+            return True
+        if (start := parcel.delivery_start) is None:
+            return False
+        end = parcel.delivery_end or start
+        return dt_util.as_local(start).date() <= today <= dt_util.as_local(end).date()
+
+    return [parcel for parcel in coordinator.expected_parcels() if _is_today(parcel)]
+
+
 def _sorted(parcels: list[Parcel]) -> list[Parcel]:
     """Sort parcels by their delivery window, those without one last."""
     return sorted(
@@ -113,6 +128,17 @@ SENSORS: tuple[ParcelloSensorEntityDescription, ...] = (
                 _summary(parcel)
                 for parcel in _sorted(coordinator.expected_parcels())
                 if parcel.status == STATUS_OUT_FOR_DELIVERY
+            ]
+        },
+    ),
+    ParcelloSensorEntityDescription(
+        key="deliveries_today",
+        translation_key="deliveries_today",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda coordinator: len(_deliveries_today(coordinator)),
+        attrs_fn=lambda coordinator: {
+            "parcels": [
+                _summary(parcel) for parcel in _sorted(_deliveries_today(coordinator))
             ]
         },
     ),
@@ -183,6 +209,9 @@ class ParcelloSensor(ParcelloEntity, SensorEntity):
     """Sensor summarizing the parcels of the account."""
 
     entity_description: ParcelloSensorEntityDescription
+    # The list is for dashboards and templates. In the recorder it would only
+    # take space, and it is dropped with a warning above 16 kB.
+    _unrecorded_attributes = frozenset({"parcels"})
 
     @property
     def native_value(self) -> StateType | datetime:

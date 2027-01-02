@@ -6,6 +6,7 @@
     "sensor": {
       "expected_parcels": { "default": "mdi:package-variant-closed" },
       "out_for_delivery": { "default": "mdi:truck-delivery" },
+      "deliveries_today": { "default": "mdi:calendar-today" },
       "next_delivery": { "default": "mdi:clock-outline" },
       "parcel": {
         "default": "mdi:package-variant-closed",

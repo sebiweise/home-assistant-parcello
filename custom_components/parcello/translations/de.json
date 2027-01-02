@@ -76,6 +76,15 @@
           }
         }
       },
+      "deliveries_today": {
+        "name": "Zustellungen heute",
+        "unit_of_measurement": "Sendungen",
+        "state_attributes": {
+          "parcels": {
+            "name": "Sendungen"
+          }
+        }
+      },
       "next_delivery": {
         "name": "Nächste Zustellung",
         "state_attributes": {

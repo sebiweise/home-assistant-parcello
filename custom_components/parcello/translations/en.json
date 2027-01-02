@@ -76,6 +76,15 @@
           }
         }
       },
+      "deliveries_today": {
+        "name": "Deliveries today",
+        "unit_of_measurement": "parcels",
+        "state_attributes": {
+          "parcels": {
+            "name": "Parcels"
+          }
+        }
+      },
       "next_delivery": {
         "name": "Next delivery",
         "state_attributes": {
