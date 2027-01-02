@@ -658,6 +658,101 @@ async def test_remove_parcel(
     assert exc_info.value.translation_key == "parcel_not_found"
 
 
+@pytest.mark.parametrize(
+    ("fields", "seconds"),
+    [
+        ({}, 0),
+        ({"prophesy_timestamp": _ts(4)}, _ts(4)),
+        ({"prophesy_timestamp": _ts(4) * 1000}, _ts(4)),
+    ],
+)
+async def test_mark_delivered(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, fields: dict, seconds: int
+) -> None:
+    """Parcels not delivered yet are marked as delivered."""
+    await _setup(
+        hass,
+        aioclient_mock,
+        [
+            _parcel(trackingid="123", **fields),
+            _parcel("u1_p2", trackingid="123", currentState=0),
+        ],
+    )
+    url = f"{API_URL}/user/{USER_ID}/edit/parcel/u1_p1/asDelivered/{seconds}"
+    aioclient_mock.post(url, json={})
+    await hass.services.async_call(
+        DOMAIN, "mark_delivered", {"tracking_id": "123"}, blocking=True
+    )
+    posts = [call for call in aioclient_mock.mock_calls if call[0] == "POST"]
+    assert [str(call[1].with_query(None)) for call in posts] == [url]
+
+
+async def test_update_parcel(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The whole parcel is sent back with the new name and address."""
+    await _setup(hass, aioclient_mock, [_parcel(currentState=6)])
+    current = _parcel(currentState=6, assigned_address=None, icon="shoe")
+    aioclient_mock.get(f"{API_URL}/user/{USER_ID}/parcel/u1_p1", json=current)
+    aioclient_mock.post(f"{API_URL}/user/{USER_ID}/edit/parcel/u1_p1", json={})
+    await hass.services.async_call(
+        DOMAIN,
+        "update_parcel",
+        {"tracking_id": "TNu1_p1", "name": "Stiefel", "use_default_address": True},
+        blocking=True,
+    )
+    (post,) = (call for call in aioclient_mock.mock_calls if call[0] == "POST")
+    assert post[2] == {
+        "token": TOKEN,
+        "id": USER_ID,
+        "editParcel": {
+            **current,
+            "path": json.loads(current["path"]),
+            "name": "Stiefel",
+            "assigned_address": ADDRESSES[1],
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("data", "key"),
+    [
+        ({}, "nothing_to_update"),
+        ({"use_default_address": True}, "no_default_address"),
+    ],
+)
+async def test_update_parcel_rejected(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, data: dict, key: str
+) -> None:
+    """Without a change nothing is sent."""
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PARCELS_URL, json=[_parcel()])
+    aioclient_mock.get(ADDRESSES_URL, json=[])
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN, "update_parcel", {"tracking_id": "TNu1_p1", **data}, blocking=True
+        )
+    assert exc_info.value.translation_key == key
+    assert all(call[0] == "GET" for call in aioclient_mock.mock_calls)
+
+
+async def test_update_parcel_other_answer(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Another parcel in the answer is never written back."""
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.get(f"{API_URL}/user/{USER_ID}/parcel/u1_p1", json=_parcel("u1_p9"))
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            "update_parcel",
+            {"tracking_id": "TNu1_p1", "name": "Stiefel"},
+            blocking=True,
+        )
+    assert all(call[0] == "GET" for call in aioclient_mock.mock_calls)
+
+
 async def test_service_without_entry(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
