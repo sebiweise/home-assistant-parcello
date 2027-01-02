@@ -350,8 +350,9 @@ class ParcelloApiClient:
         for item in data:
             try:
                 parcels.append(Parcel.from_api(item))
-            except (AttributeError, KeyError, TypeError, ValueError):
-                _LOGGER.debug("Skipping an invalid parcel: %s", item)
+            except (AttributeError, KeyError, TypeError, ValueError) as err:
+                # Without the parcel itself: it holds names and addresses.
+                _LOGGER.debug("Skipping an invalid parcel: %s", type(err).__name__)
         return parcels
 
     async def async_get_parcel(self, parcel_id: str) -> Parcel:
