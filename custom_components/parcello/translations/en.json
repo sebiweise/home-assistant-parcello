@@ -15,6 +15,14 @@
         "data": {
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Change the Parcello login",
+        "description": "Log in again with the same Parcello account, for example after changing its email address or password.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -24,6 +32,7 @@
     "abort": {
       "already_configured": "This Parcello account is already set up.",
       "reauth_successful": "Logged in again.",
+      "reconfigure_successful": "The login was changed.",
       "wrong_account": "This is a different Parcello account."
     }
   },
@@ -200,6 +209,16 @@
         "carrier": {
           "name": "Carrier",
           "description": "Carrier of the parcel. Detected by Parcello if empty."
+        }
+      }
+    },
+    "get_parcels": {
+      "name": "Get parcels",
+      "description": "Returns all parcels of the last update with their whole tracking history, also delivered ones without a sensor.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional, otherwise all accounts."
         }
       }
     },

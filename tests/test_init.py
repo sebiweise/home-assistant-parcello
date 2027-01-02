@@ -39,6 +39,7 @@ USER_ID = "u1"
 TOKEN = "token1"
 NOW = datetime.fromisoformat("2026-01-01T06:00:00+00:00")
 PARCELS_URL = f"{API_URL}/user/{USER_ID}/parcels-without-crawling"
+SINGLE_PARCEL_URL = re.compile(rf"/user/{USER_ID}/parcel/")
 ADDRESSES_URL = f"{API_URL}/user/{USER_ID}/addresses"
 ADDRESSES = [
     {"id": "u1_a1", "name": "Büro", "isFavourite": False, "is_own": 1},
@@ -115,6 +116,7 @@ async def _update(
     if parcels is not None:
         kwargs["json"] = parcels
     aioclient_mock.get(PARCELS_URL, **kwargs)
+    aioclient_mock.get(SINGLE_PARCEL_URL, status=500)
     freezer.tick(timedelta(minutes=15))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -222,6 +224,83 @@ async def test_reauth_other_account(
         result["flow_id"], {CONF_PASSWORD: PASSWORD}
     )
     assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_account"
+    assert entry.data[CONF_TOKEN] == TOKEN
+
+
+def _mock_login(
+    aioclient_mock: AiohttpClientMocker, email: str, user_id: str = USER_ID
+) -> None:
+    credentials = base64.b64encode(f"{email}:{PASSWORD}".encode()).decode()
+    aioclient_mock.post(
+        f"{API_URL}/login/mail/{credentials}",
+        json={"status": 200, "userid": user_id, "apiKey": "token2"},
+    )
+
+
+async def test_reauth_reloads_once(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A loaded entry is reloaded by its update listener only."""
+    entry = await _setup(hass, aioclient_mock)
+    _mock_login(aioclient_mock, EMAIL)
+    result = await entry.start_reauth_flow(hass)
+    requests = len(aioclient_mock.mock_calls)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: PASSWORD}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_TOKEN] == "token2"
+    assert entry.state is ConfigEntryState.LOADED
+    # The login and one update after the reload.
+    assert len(aioclient_mock.mock_calls) - requests == 2
+    assert "update listener" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("title", "new_title"), [(EMAIL, "neu@example.com"), ("Familie", "Familie")]
+)
+async def test_reconfigure(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    title: str,
+    new_title: str,
+) -> None:
+    """The email address of the account can be changed."""
+    entry = await _setup(hass, aioclient_mock)
+    hass.config_entries.async_update_entry(entry, title=title)
+    await hass.async_block_till_done()
+    _mock_login(aioclient_mock, "neu@example.com")
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_EMAIL: " neu@example.com ", CONF_PASSWORD: PASSWORD}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.title == new_title
+    assert entry.data == {
+        CONF_EMAIL: "neu@example.com",
+        CONF_USER_ID: USER_ID,
+        CONF_TOKEN: "token2",
+    }
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reconfigure_other_account(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Another account does not replace the configured one."""
+    entry = await _setup(hass, aioclient_mock)
+    _mock_login(aioclient_mock, "neu@example.com", "u2")
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_EMAIL: "neu@example.com", CONF_PASSWORD: PASSWORD}
+    )
     assert result["reason"] == "wrong_account"
     assert entry.data[CONF_TOKEN] == TOKEN
 
@@ -493,6 +572,64 @@ async def test_parcel_not_tracked_yet(
     assert hass.states.get("sensor.parcello_schuhe").state == "out_for_delivery"
 
 
+async def test_loading_does_not_repeat_events(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A parcel being tracked again keeps its status for the events."""
+    events = async_capture_events(hass, EVENT_STATUS_CHANGED)
+    out_for_delivery = _parcel(path=[{"code": "CODE_OUT_FOR_DELIVERY"}])
+    await _setup(hass, aioclient_mock, [out_for_delivery])
+
+    # Its single update fails, the status stays "loading".
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    assert hass.states.get("sensor.parcello_schuhe").state == "loading"
+    await _update(hass, aioclient_mock, freezer, [out_for_delivery])
+    assert events == []
+
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=0)])
+    assert [(event.data["old_status"], event.data["status"]) for event in events] == [
+        ("out_for_delivery", "delivered")
+    ]
+
+
+async def test_new_loading_parcel_fires_events(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A new parcel is reported while loading and with its first status."""
+    events = async_capture_events(hass, EVENT_STATUS_CHANGED)
+    await _setup(hass, aioclient_mock, [])
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    await _update(hass, aioclient_mock, freezer, [_parcel()])
+    assert [(event.data["old_status"], event.data["status"]) for event in events] == [
+        (None, "loading"),
+        ("loading", "in_transit"),
+    ]
+
+
+async def test_single_updates_take_turns(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Parcels that stay untracked do not keep others from being requested."""
+    parcels = [_parcel(f"u1_p{number}", currentState=4) for number in range(7)]
+    aioclient_mock.get(SINGLE_PARCEL_URL, status=500)
+    await _setup(hass, aioclient_mock, parcels)
+    await _update(hass, aioclient_mock, freezer, parcels)
+    requested = [
+        call[1].path.rsplit("/", 1)[1]
+        for call in aioclient_mock.mock_calls
+        if "/parcel/" in call[1].path
+    ]
+    assert requested[:2] == ["u1_p5", "u1_p6"]
+    assert len(requested) == 5
+
+
 async def test_single_update_failure(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
@@ -549,6 +686,48 @@ async def test_calendar(
     assert events[0]["description"] == "DHL\nTNu1_p1\nIm Paketzentrum"
     assert dt_util.parse_datetime(events[0]["start"]) == NOW + timedelta(hours=4)
     assert dt_util.parse_datetime(events[0]["end"]) == NOW + timedelta(hours=6)
+
+
+async def test_get_parcels(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The service returns all parcels with their history."""
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        [_parcel(), _parcel("u1_p2", name="Alt", currentState=0, prophesy_range={})],
+        **{CONF_DELIVERED_DAYS: 0},
+    )
+    requests = len(aioclient_mock.mock_calls)
+    result = await hass.services.async_call(
+        DOMAIN, "get_parcels", {}, blocking=True, return_response=True
+    )
+    assert len(aioclient_mock.mock_calls) == requests
+    first, second = result["parcels"]
+    assert first == {
+        "config_entry_id": entry.entry_id,
+        "parcel_id": "u1_p1",
+        "tracking_id": "TNu1_p1",
+        "name": "Schuhe",
+        "carrier": "DHL",
+        "status": "in_transit",
+        "outgoing": False,
+        "pickup": False,
+        "rescheduled": False,
+        "delivery_start": (NOW + timedelta(hours=4)).isoformat(),
+        "delivery_end": (NOW + timedelta(hours=6)).isoformat(),
+        "tracking_url": None,
+        "events": [
+            {
+                "code": "CODE_IN_TRANSIT",
+                "message": "Im Paketzentrum",
+                "timestamp": (NOW - timedelta(hours=2)).isoformat(),
+                "location": "Köln",
+            }
+        ],
+    }
+    assert second["status"] == "delivered"
+    assert second["delivery_start"] is None
 
 
 async def test_add_parcel(
@@ -618,6 +797,65 @@ async def test_add_parcel_error(
     assert exc_info.value.translation_key == "api_error"
 
 
+async def test_add_parcel_tracking_fails(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A parcel that was added is no error, even if tracking it fails."""
+    await _setup(hass, aioclient_mock, [])
+    aioclient_mock.post(f"{API_URL}/user/{USER_ID}/add/parcel", json={})
+    aioclient_mock.get(re.compile(rf"/user/{USER_ID}/parcel/"), status=500)
+    result = await hass.services.async_call(
+        DOMAIN,
+        "add_parcel",
+        {"tracking_id": "123", "carrier": "DHL"},
+        blocking=True,
+        return_response=True,
+    )
+    assert result["parcel_id"].startswith(f"{USER_ID}_p")
+
+
+async def test_service_with_rejected_token(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A token rejected during a service call asks for a new login."""
+    await _setup(hass, aioclient_mock, [])
+    aioclient_mock.post(f"{API_URL}/user/{USER_ID}/add/parcel", status=401)
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN,
+            "add_parcel",
+            {"tracking_id": "123", "carrier": "DHL"},
+            blocking=True,
+        )
+    assert exc_info.value.translation_key == "invalid_auth"
+    await hass.async_block_till_done()
+    (flow,) = hass.config_entries.flow.async_progress()
+    assert flow["step_id"] == "reauth_confirm"
+
+
+async def test_remove_parcel_partly_fails(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Parcels deleted before an error lose their sensor right away."""
+    parcels = [
+        _parcel(trackingid="123"),
+        _parcel("u1_p2", name="Buch", trackingid="123"),
+    ]
+    await _setup(hass, aioclient_mock, parcels)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PARCELS_URL, json=parcels[1:])
+    aioclient_mock.delete(f"{API_URL}/user/{USER_ID}/parcel/u1_p1/delete", json={})
+    aioclient_mock.delete(f"{API_URL}/user/{USER_ID}/parcel/u1_p2/delete", status=500)
+    with pytest.raises(HomeAssistantError) as exc_info:
+        await hass.services.async_call(
+            DOMAIN, "remove_parcel", {"tracking_id": "123"}, blocking=True
+        )
+    assert exc_info.value.translation_key == "api_error"
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.parcello_schuhe") is None
+    assert hass.states.get("sensor.parcello_buch")
+
+
 async def test_remove_parcel(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
@@ -662,6 +900,57 @@ async def test_diagnostics(
         assert secret not in text
     assert diagnostics["parcels"][0]["status"] == "in_transit"
     assert diagnostics["parcels"][0]["raw"]["carrier"] == "DHL"
+
+
+async def test_diagnostics_hide_unknown_fields(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Of fields the integration does not know only the type is shown."""
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        [
+            _parcel(
+                receiver="Max Muster",
+                zip=50667,
+                verlauf=json.dumps([{"text": "Bei Nachbar Meier", "code": "C1"}]),
+                is_express=False,
+                note="",
+            )
+        ],
+    )
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    raw = diagnostics["parcels"][0]["raw"]
+    assert raw["receiver"] == "<str>"
+    assert raw["zip"] == "<int>"
+    assert raw["verlauf"] == [{"text": "<str>", "code": "C1"}]
+    assert raw["is_express"] is False
+    assert raw["note"] == ""
+    assert raw["currentState"] == 1
+    assert raw["prophesy_range"] == {"start": _ts(4), "end": _ts(6)}
+    assert raw["path"][0]["code"] == "CODE_IN_TRANSIT"
+
+
+async def test_logs_contain_no_personal_data(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Neither failed updates nor invalid parcels log personal data."""
+    caplog.set_level("DEBUG", logger="custom_components.parcello")
+    await _setup(hass, aioclient_mock, [_parcel(), {"name": "Max Muster"}])
+    await _update(hass, aioclient_mock, freezer, status=500)
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.parcello")
+    ]
+    assert any("Skipping an invalid parcel" in message for message in messages)
+    assert any("Error fetching parcello" in message for message in messages)
+    for message in messages:
+        for secret in (EMAIL, TOKEN, "Max Muster"):
+            assert secret not in message
 
 
 async def test_unload(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:

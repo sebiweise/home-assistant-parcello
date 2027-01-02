@@ -8,8 +8,8 @@ Parcello app and web app (`api-v4.parcello.org/v1/app`), see `api.py`.
 
 ## Layout (`custom_components/parcello/`)
 
-- `__init__.py`: setup, services `add_parcel` (returns a response) and
-  `remove_parcel`
+- `__init__.py`: setup, services `get_parcels` and `add_parcel` (both
+  return a response) and `remove_parcel`
 - `api.py`: `ParcelloApiClient` (login, parcels, add/delete, carrier
   detection), `Parcel` parsing and the API errors. Endpoints and fields are
   taken from the web app; assumptions are marked in the code.
