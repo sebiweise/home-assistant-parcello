@@ -226,6 +226,83 @@ async def test_reauth_other_account(
     assert entry.data[CONF_TOKEN] == TOKEN
 
 
+def _mock_login(
+    aioclient_mock: AiohttpClientMocker, email: str, user_id: str = USER_ID
+) -> None:
+    credentials = base64.b64encode(f"{email}:{PASSWORD}".encode()).decode()
+    aioclient_mock.post(
+        f"{API_URL}/login/mail/{credentials}",
+        json={"status": 200, "userid": user_id, "apiKey": "token2"},
+    )
+
+
+async def test_reauth_reloads_once(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A loaded entry is reloaded by its update listener only."""
+    entry = await _setup(hass, aioclient_mock)
+    _mock_login(aioclient_mock, EMAIL)
+    result = await entry.start_reauth_flow(hass)
+    requests = len(aioclient_mock.mock_calls)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: PASSWORD}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_TOKEN] == "token2"
+    assert entry.state is ConfigEntryState.LOADED
+    # The login and one update after the reload.
+    assert len(aioclient_mock.mock_calls) - requests == 2
+    assert "update listener" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("title", "new_title"), [(EMAIL, "neu@example.com"), ("Familie", "Familie")]
+)
+async def test_reconfigure(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    title: str,
+    new_title: str,
+) -> None:
+    """The email address of the account can be changed."""
+    entry = await _setup(hass, aioclient_mock)
+    hass.config_entries.async_update_entry(entry, title=title)
+    await hass.async_block_till_done()
+    _mock_login(aioclient_mock, "neu@example.com")
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_EMAIL: " neu@example.com ", CONF_PASSWORD: PASSWORD}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.title == new_title
+    assert entry.data == {
+        CONF_EMAIL: "neu@example.com",
+        CONF_USER_ID: USER_ID,
+        CONF_TOKEN: "token2",
+    }
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reconfigure_other_account(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Another account does not replace the configured one."""
+    entry = await _setup(hass, aioclient_mock)
+    _mock_login(aioclient_mock, "neu@example.com", "u2")
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_EMAIL: "neu@example.com", CONF_PASSWORD: PASSWORD}
+    )
+    assert result["reason"] == "wrong_account"
+    assert entry.data[CONF_TOKEN] == TOKEN
+
+
 async def test_options_flow(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:

@@ -49,6 +49,9 @@ Anmeldung mit Apple oder Facebook wird nicht unterstützt.
 Home Assistant speichert nur den Anmelde-Token, nicht dein Passwort. Lehnt Parcello den Token später ab, fragt Home
 Assistant unter **Einstellungen → Geräte & Dienste** erneut nach dem Passwort.
 
+Hast du die E-Mail-Adresse deines Parcello-Kontos geändert, melde dich unter **Einstellungen → Geräte & Dienste →
+Parcello → ⋮ → Neu konfigurieren** mit der neuen Adresse an. Sensoren und Optionen bleiben erhalten.
+
 Mehrere Parcello-Konten lassen sich nebeneinander einrichten, jedes als eigener Eintrag.
 
 ### Optionen
