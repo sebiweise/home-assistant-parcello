@@ -187,6 +187,12 @@
     },
     "parcel_not_found": {
       "message": "Keine Sendung mit der Sendungsnummer {tracking_id} gefunden."
+    },
+    "nothing_to_update": {
+      "message": "Nichts zu ändern: Gib einen Namen an oder setze use_default_address."
+    },
+    "no_default_address": {
+      "message": "Im Parcello-Konto ist keine Standard-Lieferadresse hinterlegt."
     }
   },
   "services": {
@@ -222,6 +228,20 @@
         }
       }
     },
+    "mark_delivered": {
+      "name": "Sendung als zugestellt markieren",
+      "description": "Markiert eine Sendung als zugestellt, zum Beispiel wenn der Paketdienst die Zustellung nie gemeldet hat.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Optional, sonst alle Konten."
+        },
+        "tracking_id": {
+          "name": "Sendungsnummer",
+          "description": "Sendungsnummer der Sendung."
+        }
+      }
+    },
     "remove_parcel": {
       "name": "Sendung entfernen",
       "description": "Löscht eine Sendung aus dem Parcello-Konto.",
@@ -233,6 +253,28 @@
         "tracking_id": {
           "name": "Sendungsnummer",
           "description": "Sendungsnummer des Pakets."
+        }
+      }
+    },
+    "update_parcel": {
+      "name": "Sendung ändern",
+      "description": "Benennt eine Sendung um oder gibt ihr die Standard-Lieferadresse des Kontos.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Optional, sonst alle Konten."
+        },
+        "tracking_id": {
+          "name": "Sendungsnummer",
+          "description": "Sendungsnummer der Sendung."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Neuer Name der Sendung."
+        },
+        "use_default_address": {
+          "name": "Standardadresse verwenden",
+          "description": "Gibt der Sendung die Standard-Lieferadresse des Kontos, zum Beispiel beim Status „Adresse fehlt“."
         }
       }
     }

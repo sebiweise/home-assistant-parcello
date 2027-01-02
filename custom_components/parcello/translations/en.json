@@ -187,6 +187,12 @@
     },
     "parcel_not_found": {
       "message": "No parcel with the tracking number {tracking_id} found."
+    },
+    "nothing_to_update": {
+      "message": "Nothing to change: set a name or use_default_address."
+    },
+    "no_default_address": {
+      "message": "The Parcello account has no default delivery address."
     }
   },
   "services": {
@@ -222,6 +228,20 @@
         }
       }
     },
+    "mark_delivered": {
+      "name": "Mark parcel as delivered",
+      "description": "Marks a parcel as delivered, for example if the carrier never reported the delivery.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional, otherwise all accounts."
+        },
+        "tracking_id": {
+          "name": "Tracking number",
+          "description": "Tracking number of the parcel."
+        }
+      }
+    },
     "remove_parcel": {
       "name": "Remove parcel",
       "description": "Deletes a parcel from the Parcello account.",
@@ -233,6 +253,28 @@
         "tracking_id": {
           "name": "Tracking number",
           "description": "Tracking number of the parcel."
+        }
+      }
+    },
+    "update_parcel": {
+      "name": "Update parcel",
+      "description": "Renames a parcel or assigns the default delivery address of the account to it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional, otherwise all accounts."
+        },
+        "tracking_id": {
+          "name": "Tracking number",
+          "description": "Tracking number of the parcel."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New name of the parcel."
+        },
+        "use_default_address": {
+          "name": "Use default address",
+          "description": "Assigns the default delivery address of the account, for example to a parcel with the status \"Address missing\"."
         }
       }
     }

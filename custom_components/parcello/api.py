@@ -15,6 +15,9 @@ endpoints and fields are taken from the web app and are not documented:
     GET  /user/<id>/addresses?token=<apiKey>
         -> list of addresses; the default one has "isFavourite"
     DELETE /user/<id>/parcel/<parcel id>/delete?token=<apiKey>
+    POST /user/<id>/edit/parcel/<parcel id>?token=<apiKey>
+        {"token": ..., "id": ..., "editParcel": <the whole parcel>}
+    POST /user/<id>/edit/parcel/<parcel id>/asDelivered/<timestamp>
     GET  /info/identifyTracking/<base64(tracking id)>
         -> {"carrier": "DHL", "confidence": 0.9, ...}
 
@@ -73,6 +76,8 @@ STATES: dict[int, str] = {
     7: STATUS_NO_DATA_YET,
     8: STATUS_RETURNED,
 }
+# Fields the server sends as JSON encoded strings; the app decodes them.
+JSON_FIELDS = ("assigned_address", "path", "survey")
 # Event codes of the tracking history ("path").
 CODE_OUT_FOR_DELIVERY = "CODE_OUT_FOR_DELIVERY"
 
@@ -454,6 +459,45 @@ class ParcelloApiClient:
         """Delete a parcel from the account."""
         await self._request(
             "DELETE", f"/user/{self._user_id}/parcel/{quote(parcel_id)}/delete"
+        )
+
+    async def async_edit_parcel(
+        self, parcel_id: str, changes: Mapping[str, Any]
+    ) -> None:
+        """Change fields of a parcel.
+
+        The app sends the whole parcel back. It is requested first, so that
+        nothing newer on the server is overwritten. Sending the JSON fields
+        decoded, like in async_add_parcel, is an assumption.
+        """
+        raw = dict((await self.async_get_parcel(parcel_id)).raw)
+        if str(raw["id"]) != parcel_id:
+            raise ParcelloApiError("Parcello answered with another parcel")
+        for key in JSON_FIELDS:
+            if key in raw:
+                raw[key] = decode_json(raw[key])
+        await self._request(
+            "POST",
+            f"/user/{self._user_id}/edit/parcel/{quote(parcel_id)}",
+            json_body={
+                "token": self._token,
+                "id": self._user_id,
+                "editParcel": {**raw, **changes},
+            },
+        )
+
+    async def async_mark_delivered(self, parcel: Parcel) -> None:
+        """Mark a parcel as delivered, like the user can do in the app.
+
+        The app appends the predicted time of the parcel in seconds; 0, the
+        value of new parcels, without a prediction is an assumption.
+        """
+        predicted = _timestamp(parcel.raw.get("prophesy_timestamp"))
+        seconds = int(predicted.timestamp()) if predicted else 0
+        await self._request(
+            "POST",
+            f"/user/{self._user_id}/edit/parcel/{quote(parcel.id)}"
+            f"/asDelivered/{seconds}",
         )
 
     async def _get(self, path: str, authenticated: bool = True) -> Any:

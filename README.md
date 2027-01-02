@@ -140,6 +140,40 @@ data:
   config_entry_id: abc123    # optional, sonst alle Konten
 ```
 
+### `parcello.mark_delivered`
+
+> [!NOTE]
+> Dieser Service ist noch nicht mit einem echten Parcello-Konto getestet. Probier ihn zuerst mit einer unwichtigen
+> Sendung aus.
+
+Markiert alle Sendungen mit dieser Sendungsnummer als zugestellt, zum Beispiel wenn der Paketdienst die Zustellung nie
+gemeldet hat.
+
+```yaml
+action: parcello.mark_delivered
+data:
+  tracking_id: "00340434161094042557"
+  config_entry_id: abc123    # optional, sonst alle Konten
+```
+
+### `parcello.update_parcel`
+
+> [!NOTE]
+> Dieser Service ist noch nicht mit einem echten Parcello-Konto getestet. Probier ihn zuerst mit einer unwichtigen
+> Sendung aus.
+
+Benennt eine Sendung um oder gibt ihr die Standard-Lieferadresse des Kontos. Die Adresse hilft bei Sendungen mit dem
+Status `no_address`.
+
+```yaml
+action: parcello.update_parcel
+data:
+  tracking_id: "00340434161094042557"
+  name: Neue Schuhe          # optional
+  use_default_address: true  # optional
+  config_entry_id: abc123    # optional, sonst alle Konten
+```
+
 ## Events
 
 | Event | Daten |
