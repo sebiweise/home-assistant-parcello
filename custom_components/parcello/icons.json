@@ -6,6 +6,7 @@
     "sensor": {
       "expected_parcels": { "default": "mdi:package-variant-closed" },
       "out_for_delivery": { "default": "mdi:truck-delivery" },
+      "deliveries_today": { "default": "mdi:calendar-today" },
       "next_delivery": { "default": "mdi:clock-outline" },
       "parcel": {
         "default": "mdi:package-variant-closed",
@@ -26,6 +27,9 @@
   },
   "services": {
     "add_parcel": { "service": "mdi:package-variant-closed-plus" },
-    "remove_parcel": { "service": "mdi:package-variant-closed-minus" }
+    "get_parcels": { "service": "mdi:package-variant" },
+    "mark_delivered": { "service": "mdi:package-variant-closed-check" },
+    "remove_parcel": { "service": "mdi:package-variant-closed-minus" },
+    "update_parcel": { "service": "mdi:pencil" }
   }
 }

@@ -15,6 +15,14 @@
         "data": {
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Change the Parcello login",
+        "description": "Log in again with the same Parcello account, for example after changing its email address or password.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -24,6 +32,7 @@
     "abort": {
       "already_configured": "This Parcello account is already set up.",
       "reauth_successful": "Logged in again.",
+      "reconfigure_successful": "The login was changed.",
       "wrong_account": "This is a different Parcello account."
     }
   },
@@ -60,6 +69,15 @@
       },
       "out_for_delivery": {
         "name": "Out for delivery",
+        "unit_of_measurement": "parcels",
+        "state_attributes": {
+          "parcels": {
+            "name": "Parcels"
+          }
+        }
+      },
+      "deliveries_today": {
+        "name": "Deliveries today",
         "unit_of_measurement": "parcels",
         "state_attributes": {
           "parcels": {
@@ -169,6 +187,12 @@
     },
     "parcel_not_found": {
       "message": "No parcel with the tracking number {tracking_id} found."
+    },
+    "nothing_to_update": {
+      "message": "Nothing to change: set a name or use_default_address."
+    },
+    "no_default_address": {
+      "message": "The Parcello account has no default delivery address."
     }
   },
   "services": {
@@ -194,6 +218,30 @@
         }
       }
     },
+    "get_parcels": {
+      "name": "Get parcels",
+      "description": "Returns all parcels of the last update with their whole tracking history, also delivered ones without a sensor.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional, otherwise all accounts."
+        }
+      }
+    },
+    "mark_delivered": {
+      "name": "Mark parcel as delivered",
+      "description": "Marks a parcel as delivered, for example if the carrier never reported the delivery.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional, otherwise all accounts."
+        },
+        "tracking_id": {
+          "name": "Tracking number",
+          "description": "Tracking number of the parcel."
+        }
+      }
+    },
     "remove_parcel": {
       "name": "Remove parcel",
       "description": "Deletes a parcel from the Parcello account.",
@@ -205,6 +253,28 @@
         "tracking_id": {
           "name": "Tracking number",
           "description": "Tracking number of the parcel."
+        }
+      }
+    },
+    "update_parcel": {
+      "name": "Update parcel",
+      "description": "Renames a parcel or assigns the default delivery address of the account to it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional, otherwise all accounts."
+        },
+        "tracking_id": {
+          "name": "Tracking number",
+          "description": "Tracking number of the parcel."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New name of the parcel."
+        },
+        "use_default_address": {
+          "name": "Use default address",
+          "description": "Assigns the default delivery address of the account, for example to a parcel with the status \"Address missing\"."
         }
       }
     }

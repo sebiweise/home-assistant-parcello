@@ -13,7 +13,7 @@ Pakete von DHL, Hermes, DPD, GLS, UPS, Amazon und weiteren Paketdiensten und sag
 genau voraus. Die Integration holt die Sendungen deines Parcello-Kontos nach Home Assistant:
 
 - je Sendung ein Sensor mit Status, Zustellfenster und letztem Ereignis
-- Sensoren für erwartete Sendungen, Sendungen in Zustellung und die nächste Zustellung
+- Sensoren für erwartete Sendungen, Sendungen in Zustellung, Zustellungen heute und die nächste Zustellung
 - ein Kalender mit den vorhergesagten Zustellfenstern
 - ein Event bei jeder Statusänderung, z. B. für eine Benachrichtigung „Paket ist in Zustellung“
 - Services zum Hinzufügen und Entfernen von Sendungen, z. B. aus einer Automation heraus
@@ -49,6 +49,9 @@ Anmeldung mit Apple oder Facebook wird nicht unterstützt.
 Home Assistant speichert nur den Anmelde-Token, nicht dein Passwort. Lehnt Parcello den Token später ab, fragt Home
 Assistant unter **Einstellungen → Geräte & Dienste** erneut nach dem Passwort.
 
+Hast du die E-Mail-Adresse deines Parcello-Kontos geändert, melde dich unter **Einstellungen → Geräte & Dienste →
+Parcello → ⋮ → Neu konfigurieren** mit der neuen Adresse an. Sensoren und Optionen bleiben erhalten.
+
 Mehrere Parcello-Konten lassen sich nebeneinander einrichten, jedes als eigener Eintrag.
 
 ### Optionen
@@ -69,8 +72,11 @@ Alle Entitäten gehören zum Gerät **Parcello**.
 | `sensor.parcello_<name der sendung>` | Status einer Sendung (siehe unten). Attribute: `tracking_id` (Sendungsnummer), `carrier` (Paketdienst), `delivery_start` und `delivery_end` (vorhergesagtes Zustellfenster), `last_event`, `last_event_time`, `last_event_location`, `last_event_code`, `outgoing` (selbst verschickt), `pickup`, `rescheduled`, `tracking_url`, `parcel_id` |
 | `sensor.parcello_expected_parcels` | Anzahl der erwarteten Sendungen, also eingehende Sendungen, die noch nicht zugestellt sind. Attribut `parcels` mit allen, nach Zustellfenster sortiert |
 | `sensor.parcello_out_for_delivery` | Anzahl der Sendungen, die gerade in Zustellung sind. Attribut `parcels` |
+| `sensor.parcello_deliveries_today` | Anzahl der Sendungen, die heute kommen können: alle in Zustellung und alle, deren Zustellfenster den heutigen Tag enthält. Attribut `parcels` |
 | `sensor.parcello_next_delivery` | Beginn des nächsten Zustellfensters. Attribute `name`, `tracking_id`, `carrier`, `status`, `delivery_start`, `delivery_end` |
 | `calendar.parcello_deliveries` | Zustellfenster aller erwarteten Sendungen |
+
+Home Assistant zeichnet das Attribut `parcels` nicht im Verlauf auf.
 
 Neue Sendungen bekommen bei der nächsten Aktualisierung automatisch einen Sensor. Löschst du eine Sendung in der
 Parcello-App, verschwindet auch ihr Sensor.
@@ -92,6 +98,22 @@ Für erwartete Sendungen zählen alle Status außer `delivered` und `returned`; 
 (`outgoing: true`) werden nicht mitgezählt.
 
 ## Services
+
+### `parcello.get_parcels`
+
+Gibt alle Sendungen der letzten Aktualisierung mit ihrem ganzen Sendungsverlauf zurück, auch zugestellte, die keinen
+Sensor mehr haben. Der Service fragt Parcello nicht erneut ab.
+
+```yaml
+action: parcello.get_parcels
+data:
+  config_entry_id: abc123    # optional, sonst alle Konten
+response_variable: result
+```
+
+`result.parcels` ist eine Liste. Jede Sendung enthält `config_entry_id`, `parcel_id`, `tracking_id`, `name`, `carrier`,
+`status`, `outgoing`, `pickup`, `rescheduled`, `delivery_start`, `delivery_end`, `tracking_url` und `events`, das neueste
+Ereignis zuerst (je `code`, `message`, `timestamp`, `location`).
 
 ### `parcello.add_parcel`
 
@@ -118,6 +140,40 @@ data:
   config_entry_id: abc123    # optional, sonst alle Konten
 ```
 
+### `parcello.mark_delivered`
+
+> [!NOTE]
+> Dieser Service ist noch nicht mit einem echten Parcello-Konto getestet. Probier ihn zuerst mit einer unwichtigen
+> Sendung aus.
+
+Markiert alle Sendungen mit dieser Sendungsnummer als zugestellt, zum Beispiel wenn der Paketdienst die Zustellung nie
+gemeldet hat.
+
+```yaml
+action: parcello.mark_delivered
+data:
+  tracking_id: "00340434161094042557"
+  config_entry_id: abc123    # optional, sonst alle Konten
+```
+
+### `parcello.update_parcel`
+
+> [!NOTE]
+> Dieser Service ist noch nicht mit einem echten Parcello-Konto getestet. Probier ihn zuerst mit einer unwichtigen
+> Sendung aus.
+
+Benennt eine Sendung um oder gibt ihr die Standard-Lieferadresse des Kontos. Die Adresse hilft bei Sendungen mit dem
+Status `no_address`.
+
+```yaml
+action: parcello.update_parcel
+data:
+  tracking_id: "00340434161094042557"
+  name: Neue Schuhe          # optional
+  use_default_address: true  # optional
+  config_entry_id: abc123    # optional, sonst alle Konten
+```
+
 ## Events
 
 | Event | Daten |
@@ -125,7 +181,8 @@ data:
 | `parcello_status_changed` | `config_entry_id`, `parcel_id`, `tracking_id`, `name`, `carrier`, `old_status` (`null` bei einer neuen Sendung), `status`, `outgoing`, `last_event` (`code`, `message`, `timestamp`, `location`) |
 
 Das Event kommt bei jeder Statusänderung und bei jeder neuen Sendung, aber nicht für die Sendungen, die beim Start von
-Home Assistant schon da sind.
+Home Assistant schon da sind. Aktualisiert Parcello eine bekannte Sendung gerade (`loading`), gibt es dafür kein
+Event; `old_status` ist danach der Status davor.
 
 ## Beispiel-Automationen
 
@@ -213,8 +270,9 @@ content: >-
       custom_components.parcello: debug
   ```
 - Unter **Einstellungen → Geräte & Dienste → Parcello → ⋮ → Diagnose herunterladen** bekommst du die Rohdaten der
-  Sendungen, ohne Anmeldedaten, Sendungsnummern, Namen, Orte und Meldungstexte. Häng sie an einen Fehlerbericht an, wenn ein Status
-  oder ein Zustellfenster nicht stimmt.
+  Sendungen, ohne Anmeldedaten, Sendungsnummern, Namen, Orte und Meldungstexte. Von Feldern, die die Integration
+  nicht kennt, steht nur der Datentyp darin. Häng die Datei an einen Fehlerbericht an, wenn ein Status oder ein
+  Zustellfenster nicht stimmt.
 
 ## Entwicklung
 

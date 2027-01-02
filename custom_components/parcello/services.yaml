@@ -39,6 +39,25 @@ add_parcel:
             - 4PX
             - IMILE
             - CAINIAO
+get_parcels:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: parcello
+mark_delivered:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: parcello
+    tracking_id:
+      required: true
+      example: "00340434161094042557"
+      selector:
+        text:
 remove_parcel:
   fields:
     config_entry_id:
@@ -51,3 +70,25 @@ remove_parcel:
       example: "00340434161094042557"
       selector:
         text:
+update_parcel:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: parcello
+    tracking_id:
+      required: true
+      example: "00340434161094042557"
+      selector:
+        text:
+    name:
+      required: false
+      example: "Neue Schuhe"
+      selector:
+        text:
+    use_default_address:
+      required: false
+      default: false
+      selector:
+        boolean:

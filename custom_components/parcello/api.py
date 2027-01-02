@@ -15,6 +15,9 @@ endpoints and fields are taken from the web app and are not documented:
     GET  /user/<id>/addresses?token=<apiKey>
         -> list of addresses; the default one has "isFavourite"
     DELETE /user/<id>/parcel/<parcel id>/delete?token=<apiKey>
+    POST /user/<id>/edit/parcel/<parcel id>?token=<apiKey>
+        {"token": ..., "id": ..., "editParcel": <the whole parcel>}
+    POST /user/<id>/edit/parcel/<parcel id>/asDelivered/<timestamp>
     GET  /info/identifyTracking/<base64(tracking id)>
         -> {"carrier": "DHL", "confidence": 0.9, ...}
 
@@ -73,6 +76,8 @@ STATES: dict[int, str] = {
     7: STATUS_NO_DATA_YET,
     8: STATUS_RETURNED,
 }
+# Fields the server sends as JSON encoded strings; the app decodes them.
+JSON_FIELDS = ("assigned_address", "path", "survey")
 # Event codes of the tracking history ("path").
 CODE_OUT_FOR_DELIVERY = "CODE_OUT_FOR_DELIVERY"
 
@@ -141,6 +146,24 @@ class Parcel:
         """Return the latest entry of the tracking history."""
         return self.events[0] if self.events else None
 
+    def as_dict(self) -> dict[str, Any]:
+        """Return the parcel with its whole history for a service response."""
+        start, end = self.delivery_start, self.delivery_end
+        return {
+            "parcel_id": self.id,
+            "tracking_id": self.tracking_id,
+            "name": self.name,
+            "carrier": self.carrier,
+            "status": self.status,
+            "outgoing": self.outgoing,
+            "pickup": self.pickup,
+            "rescheduled": self.rescheduled,
+            "delivery_start": start.isoformat() if start else None,
+            "delivery_end": end.isoformat() if end else None,
+            "tracking_url": self.tracking_url,
+            "events": [event.as_dict() for event in self.events],
+        }
+
     @classmethod
     def from_api(cls, data: Mapping[str, Any]) -> Parcel:
         """Create a parcel from the API response.
@@ -193,7 +216,7 @@ def _str(value: Any) -> str | None:
 def _int(value: Any) -> int | None:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -208,20 +231,32 @@ def decode_json(value: Any) -> Any:
 
 
 def _timestamp(value: Any) -> datetime | None:
-    """Parse seconds or milliseconds since the epoch or a date string."""
-    if isinstance(value, str) and not value.strip().lstrip("-").isdigit():
-        parsed = dt_util.parse_datetime(value.strip())
-        if parsed is None:
-            return None
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
-        return parsed
-    number = _int(value)
-    if not number or number < 0:
+    """Parse seconds or milliseconds since the epoch or a date string.
+
+    A broken time is None, so that it does not cost the whole parcel.
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return _parse_date(value) if isinstance(value, str) else None
+    if not number > 0:  # also NaN
         return None
     if number > 100_000_000_000:  # milliseconds
-        number //= 1000
-    return dt_util.utc_from_timestamp(number)
+        number /= 1000
+    try:
+        return dt_util.utc_from_timestamp(int(number))
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _parse_date(text: str) -> datetime | None:
+    try:
+        parsed = dt_util.parse_datetime(text.strip())
+    except ValueError:
+        return None
+    if parsed is not None and parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+    return parsed
 
 
 def _parse_events(value: Any) -> tuple[ParcelEvent, ...]:
@@ -338,8 +373,9 @@ class ParcelloApiClient:
         for item in data:
             try:
                 parcels.append(Parcel.from_api(item))
-            except (AttributeError, KeyError, TypeError, ValueError):
-                _LOGGER.debug("Skipping an invalid parcel: %s", item)
+            except (AttributeError, KeyError, TypeError, ValueError) as err:
+                # Without the parcel itself: it holds names and addresses.
+                _LOGGER.debug("Skipping an invalid parcel: %s", type(err).__name__)
         return parcels
 
     async def async_get_parcel(self, parcel_id: str) -> Parcel:
@@ -425,6 +461,45 @@ class ParcelloApiClient:
             "DELETE", f"/user/{self._user_id}/parcel/{quote(parcel_id)}/delete"
         )
 
+    async def async_edit_parcel(
+        self, parcel_id: str, changes: Mapping[str, Any]
+    ) -> None:
+        """Change fields of a parcel.
+
+        The app sends the whole parcel back. It is requested first, so that
+        nothing newer on the server is overwritten. Sending the JSON fields
+        decoded, like in async_add_parcel, is an assumption.
+        """
+        raw = dict((await self.async_get_parcel(parcel_id)).raw)
+        if str(raw["id"]) != parcel_id:
+            raise ParcelloApiError("Parcello answered with another parcel")
+        for key in JSON_FIELDS:
+            if key in raw:
+                raw[key] = decode_json(raw[key])
+        await self._request(
+            "POST",
+            f"/user/{self._user_id}/edit/parcel/{quote(parcel_id)}",
+            json_body={
+                "token": self._token,
+                "id": self._user_id,
+                "editParcel": {**raw, **changes},
+            },
+        )
+
+    async def async_mark_delivered(self, parcel: Parcel) -> None:
+        """Mark a parcel as delivered, like the user can do in the app.
+
+        The app appends the predicted time of the parcel in seconds; 0, the
+        value of new parcels, without a prediction is an assumption.
+        """
+        predicted = _timestamp(parcel.raw.get("prophesy_timestamp"))
+        seconds = int(predicted.timestamp()) if predicted else 0
+        await self._request(
+            "POST",
+            f"/user/{self._user_id}/edit/parcel/{quote(parcel.id)}"
+            f"/asDelivered/{seconds}",
+        )
+
     async def _get(self, path: str, authenticated: bool = True) -> Any:
         params = {"token": self._token, "lang": self._language}
         return await _async_request(
@@ -472,7 +547,7 @@ async def _async_request(
                 method, url, params=params, headers=headers, json=json_body
             ) as resp:
                 status = resp.status
-                body = await resp.text()
+                body = await resp.text(errors="replace")
     except (TimeoutError, aiohttp.ClientError) as err:
         # aiohttp includes the request URL (with the token or credentials)
         # in some errors, so the message is redacted and the cause not
@@ -482,7 +557,11 @@ async def _async_request(
         ) from None
 
     _LOGGER.debug("%s %s answered with HTTP %s", method, path.split("/")[1], status)
-    if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+    # A 403 without JSON comes from a proxy or firewall in front of the API
+    # (assumption), which says nothing about the token.
+    if status == HTTPStatus.UNAUTHORIZED or (
+        status == HTTPStatus.FORBIDDEN and isinstance(decode_json(body), dict)
+    ):
         raise ParcelloAuthError("Parcello rejected the login or the token")
     if status == HTTPStatus.CONFLICT:
         raise ParcelloAlreadyTrackedError("The parcel is already tracked")
