@@ -128,7 +128,8 @@ data:
 | `parcello_status_changed` | `config_entry_id`, `parcel_id`, `tracking_id`, `name`, `carrier`, `old_status` (`null` bei einer neuen Sendung), `status`, `outgoing`, `last_event` (`code`, `message`, `timestamp`, `location`) |
 
 Das Event kommt bei jeder Statusänderung und bei jeder neuen Sendung, aber nicht für die Sendungen, die beim Start von
-Home Assistant schon da sind.
+Home Assistant schon da sind. Aktualisiert Parcello eine bekannte Sendung gerade (`loading`), gibt es dafür kein
+Event; `old_status` ist danach der Status davor.
 
 ## Beispiel-Automationen
 
@@ -216,8 +217,9 @@ content: >-
       custom_components.parcello: debug
   ```
 - Unter **Einstellungen → Geräte & Dienste → Parcello → ⋮ → Diagnose herunterladen** bekommst du die Rohdaten der
-  Sendungen, ohne Anmeldedaten, Sendungsnummern, Namen, Orte und Meldungstexte. Häng sie an einen Fehlerbericht an, wenn ein Status
-  oder ein Zustellfenster nicht stimmt.
+  Sendungen, ohne Anmeldedaten, Sendungsnummern, Namen, Orte und Meldungstexte. Von Feldern, die die Integration
+  nicht kennt, steht nur der Datentyp darin. Häng die Datei an einen Fehlerbericht an, wenn ein Status oder ein
+  Zustellfenster nicht stimmt.
 
 ## Entwicklung
 
