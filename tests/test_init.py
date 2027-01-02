@@ -302,6 +302,43 @@ async def test_sensors(
     assert hass.states.get("sensor.parcello_alt").state == "delivered"
 
 
+async def test_deliveries_today(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Parcels count by the local day of their window or when on their way."""
+    await hass.config.async_set_time_zone("Europe/Berlin")  # NOW is 07:00 there
+    await _setup(
+        hass,
+        aioclient_mock,
+        [
+            _parcel("u1_p1", name="Heute"),
+            # 23:30 to 00:30
+            _parcel(
+                "u1_p2",
+                name="Nachts",
+                prophesy_range={"start": _ts(16.5), "end": _ts(17.5)},
+            ),
+            # From 00:30 tomorrow, still today in UTC
+            _parcel("u1_p3", name="Morgen", prophesy_range={"start": _ts(17.5)}),
+            _parcel(
+                "u1_p4",
+                name="Im Auto",
+                prophesy_range={},
+                path=[{"code": "CODE_OUT_FOR_DELIVERY"}],
+            ),
+            _parcel("u1_p5", name="Unbekannt", prophesy_range={}),
+            _parcel("u1_p6", name="Zugestellt", currentState=0),
+        ],
+    )
+    state = hass.states.get("sensor.parcello_deliveries_today")
+    assert state.state == "3"
+    assert [parcel["name"] for parcel in state.attributes["parcels"]] == [
+        "Heute",
+        "Nachts",
+        "Im Auto",
+    ]
+
+
 async def test_no_parcels(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:

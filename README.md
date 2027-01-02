@@ -13,7 +13,7 @@ Pakete von DHL, Hermes, DPD, GLS, UPS, Amazon und weiteren Paketdiensten und sag
 genau voraus. Die Integration holt die Sendungen deines Parcello-Kontos nach Home Assistant:
 
 - je Sendung ein Sensor mit Status, Zustellfenster und letztem Ereignis
-- Sensoren für erwartete Sendungen, Sendungen in Zustellung und die nächste Zustellung
+- Sensoren für erwartete Sendungen, Sendungen in Zustellung, Zustellungen heute und die nächste Zustellung
 - ein Kalender mit den vorhergesagten Zustellfenstern
 - ein Event bei jeder Statusänderung, z. B. für eine Benachrichtigung „Paket ist in Zustellung“
 - Services zum Hinzufügen und Entfernen von Sendungen, z. B. aus einer Automation heraus
@@ -69,8 +69,11 @@ Alle Entitäten gehören zum Gerät **Parcello**.
 | `sensor.parcello_<name der sendung>` | Status einer Sendung (siehe unten). Attribute: `tracking_id` (Sendungsnummer), `carrier` (Paketdienst), `delivery_start` und `delivery_end` (vorhergesagtes Zustellfenster), `last_event`, `last_event_time`, `last_event_location`, `last_event_code`, `outgoing` (selbst verschickt), `pickup`, `rescheduled`, `tracking_url`, `parcel_id` |
 | `sensor.parcello_expected_parcels` | Anzahl der erwarteten Sendungen, also eingehende Sendungen, die noch nicht zugestellt sind. Attribut `parcels` mit allen, nach Zustellfenster sortiert |
 | `sensor.parcello_out_for_delivery` | Anzahl der Sendungen, die gerade in Zustellung sind. Attribut `parcels` |
+| `sensor.parcello_deliveries_today` | Anzahl der Sendungen, die heute kommen können: alle in Zustellung und alle, deren Zustellfenster den heutigen Tag enthält. Attribut `parcels` |
 | `sensor.parcello_next_delivery` | Beginn des nächsten Zustellfensters. Attribute `name`, `tracking_id`, `carrier`, `status`, `delivery_start`, `delivery_end` |
 | `calendar.parcello_deliveries` | Zustellfenster aller erwarteten Sendungen |
+
+Home Assistant zeichnet das Attribut `parcels` nicht im Verlauf auf.
 
 Neue Sendungen bekommen bei der nächsten Aktualisierung automatisch einen Sensor. Löschst du eine Sendung in der
 Parcello-App, verschwindet auch ihr Sensor.
