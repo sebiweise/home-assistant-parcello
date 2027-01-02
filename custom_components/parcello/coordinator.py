@@ -25,6 +25,7 @@ from .const import (
     DOMAIN,
     EVENT_STATUS_CHANGED,
     STATUS_DELIVERED,
+    STATUS_LOADING,
 )
 
 if TYPE_CHECKING:
@@ -61,18 +62,21 @@ class ParcelloCoordinator(DataUpdateCoordinator[dict[str, Parcel]]):
             update_interval=timedelta(minutes=minutes),
         )
         self.client = client
+        # Status of every parcel for the events, see _fire_changes.
+        self._statuses: dict[str, str | None] = {}
+        # Number of single updates of the parcels not tracked yet.
+        self._single_updates: dict[str, int] = {}
         self.delivered_days = int(
             entry.options.get(CONF_DELIVERED_DAYS, DEFAULT_DELIVERED_DAYS)
         )
 
     async def _async_update_data(self) -> dict[str, Parcel]:
-        """Fetch the parcels and fire an event for every changed status."""
+        """Fetch the parcels and fire the events."""
         try:
             parcels = {
                 parcel.id: parcel for parcel in await self.client.async_get_parcels()
             }
-            pending = [parcel for parcel in parcels.values() if parcel.needs_update]
-            for parcel in pending[:MAX_SINGLE_UPDATES]:
+            for parcel in self._next_single_updates(parcels):
                 try:
                     parcels[parcel.id] = await self.client.async_get_parcel(parcel.id)
                 except ParcelloAuthError:
@@ -92,14 +96,43 @@ class ParcelloCoordinator(DataUpdateCoordinator[dict[str, Parcel]]):
                 translation_placeholders={"error": str(err)},
             ) from err
 
-        # No events for the parcels known before Home Assistant started.
-        if self.data is not None:
-            for parcel in parcels.values():
-                previous = self.data.get(parcel.id)
-                old_status = previous.status if previous else None
-                if parcel.status != old_status:
-                    self._fire_status_changed(parcel, old_status)
+        self._fire_changes(parcels)
         return parcels
+
+    def _next_single_updates(self, parcels: dict[str, Parcel]) -> list[Parcel]:
+        """Return the parcels to request now, the least requested ones first.
+
+        Otherwise parcels that stay untracked would block all others.
+        """
+        counts = {
+            parcel.id: self._single_updates.get(parcel.id, 0)
+            for parcel in parcels.values()
+            if parcel.needs_update
+        }
+        selected = sorted(counts, key=counts.__getitem__)[:MAX_SINGLE_UPDATES]
+        for parcel_id in selected:
+            counts[parcel_id] += 1
+        self._single_updates = counts
+        return [parcels[parcel_id] for parcel_id in selected]
+
+    def _fire_changes(self, parcels: dict[str, Parcel]) -> None:
+        """Fire an event for every changed status.
+
+        "loading" only means that Parcello is tracking the parcel again. A
+        known parcel keeps its status meanwhile, so that e.g. "out for
+        delivery" is not reported a second time afterwards.
+        """
+        statuses: dict[str, str | None] = {}
+        for parcel in parcels.values():
+            old_status = self._statuses.get(parcel.id)
+            if old_status and parcel.status == STATUS_LOADING:
+                statuses[parcel.id] = old_status
+                continue
+            statuses[parcel.id] = parcel.status
+            # No events for the parcels known before Home Assistant started.
+            if self.data is not None and parcel.status != old_status:
+                self._fire_status_changed(parcel, old_status)
+        self._statuses = statuses
 
     def _fire_status_changed(self, parcel: Parcel, old_status: str | None) -> None:
         last_event = parcel.last_event

@@ -39,6 +39,7 @@ USER_ID = "u1"
 TOKEN = "token1"
 NOW = datetime.fromisoformat("2026-01-01T06:00:00+00:00")
 PARCELS_URL = f"{API_URL}/user/{USER_ID}/parcels-without-crawling"
+SINGLE_PARCEL_URL = re.compile(rf"/user/{USER_ID}/parcel/")
 ADDRESSES_URL = f"{API_URL}/user/{USER_ID}/addresses"
 ADDRESSES = [
     {"id": "u1_a1", "name": "Büro", "isFavourite": False, "is_own": 1},
@@ -115,6 +116,7 @@ async def _update(
     if parcels is not None:
         kwargs["json"] = parcels
     aioclient_mock.get(PARCELS_URL, **kwargs)
+    aioclient_mock.get(SINGLE_PARCEL_URL, status=500)
     freezer.tick(timedelta(minutes=15))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -454,6 +456,64 @@ async def test_parcel_not_tracked_yet(
     )
     await _setup(hass, aioclient_mock, [_parcel(currentState=4)])
     assert hass.states.get("sensor.parcello_schuhe").state == "out_for_delivery"
+
+
+async def test_loading_does_not_repeat_events(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A parcel being tracked again keeps its status for the events."""
+    events = async_capture_events(hass, EVENT_STATUS_CHANGED)
+    out_for_delivery = _parcel(path=[{"code": "CODE_OUT_FOR_DELIVERY"}])
+    await _setup(hass, aioclient_mock, [out_for_delivery])
+
+    # Its single update fails, the status stays "loading".
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    assert hass.states.get("sensor.parcello_schuhe").state == "loading"
+    await _update(hass, aioclient_mock, freezer, [out_for_delivery])
+    assert events == []
+
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=0)])
+    assert [(event.data["old_status"], event.data["status"]) for event in events] == [
+        ("out_for_delivery", "delivered")
+    ]
+
+
+async def test_new_loading_parcel_fires_events(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A new parcel is reported while loading and with its first status."""
+    events = async_capture_events(hass, EVENT_STATUS_CHANGED)
+    await _setup(hass, aioclient_mock, [])
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    await _update(hass, aioclient_mock, freezer, [_parcel()])
+    assert [(event.data["old_status"], event.data["status"]) for event in events] == [
+        (None, "loading"),
+        ("loading", "in_transit"),
+    ]
+
+
+async def test_single_updates_take_turns(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Parcels that stay untracked do not keep others from being requested."""
+    parcels = [_parcel(f"u1_p{number}", currentState=4) for number in range(7)]
+    aioclient_mock.get(SINGLE_PARCEL_URL, status=500)
+    await _setup(hass, aioclient_mock, parcels)
+    await _update(hass, aioclient_mock, freezer, parcels)
+    requested = [
+        call[1].path.rsplit("/", 1)[1]
+        for call in aioclient_mock.mock_calls
+        if "/parcel/" in call[1].path
+    ]
+    assert requested[:2] == ["u1_p5", "u1_p6"]
+    assert len(requested) == 5
 
 
 async def test_single_update_failure(
