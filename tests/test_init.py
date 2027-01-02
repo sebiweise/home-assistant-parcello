@@ -39,6 +39,7 @@ USER_ID = "u1"
 TOKEN = "token1"
 NOW = datetime.fromisoformat("2026-01-01T06:00:00+00:00")
 PARCELS_URL = f"{API_URL}/user/{USER_ID}/parcels-without-crawling"
+SINGLE_PARCEL_URL = re.compile(rf"/user/{USER_ID}/parcel/")
 ADDRESSES_URL = f"{API_URL}/user/{USER_ID}/addresses"
 ADDRESSES = [
     {"id": "u1_a1", "name": "Büro", "isFavourite": False, "is_own": 1},
@@ -115,6 +116,7 @@ async def _update(
     if parcels is not None:
         kwargs["json"] = parcels
     aioclient_mock.get(PARCELS_URL, **kwargs)
+    aioclient_mock.get(SINGLE_PARCEL_URL, status=500)
     freezer.tick(timedelta(minutes=15))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -456,6 +458,64 @@ async def test_parcel_not_tracked_yet(
     assert hass.states.get("sensor.parcello_schuhe").state == "out_for_delivery"
 
 
+async def test_loading_does_not_repeat_events(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A parcel being tracked again keeps its status for the events."""
+    events = async_capture_events(hass, EVENT_STATUS_CHANGED)
+    out_for_delivery = _parcel(path=[{"code": "CODE_OUT_FOR_DELIVERY"}])
+    await _setup(hass, aioclient_mock, [out_for_delivery])
+
+    # Its single update fails, the status stays "loading".
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    assert hass.states.get("sensor.parcello_schuhe").state == "loading"
+    await _update(hass, aioclient_mock, freezer, [out_for_delivery])
+    assert events == []
+
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=0)])
+    assert [(event.data["old_status"], event.data["status"]) for event in events] == [
+        ("out_for_delivery", "delivered")
+    ]
+
+
+async def test_new_loading_parcel_fires_events(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A new parcel is reported while loading and with its first status."""
+    events = async_capture_events(hass, EVENT_STATUS_CHANGED)
+    await _setup(hass, aioclient_mock, [])
+    await _update(hass, aioclient_mock, freezer, [_parcel(currentState=4)])
+    await _update(hass, aioclient_mock, freezer, [_parcel()])
+    assert [(event.data["old_status"], event.data["status"]) for event in events] == [
+        (None, "loading"),
+        ("loading", "in_transit"),
+    ]
+
+
+async def test_single_updates_take_turns(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Parcels that stay untracked do not keep others from being requested."""
+    parcels = [_parcel(f"u1_p{number}", currentState=4) for number in range(7)]
+    aioclient_mock.get(SINGLE_PARCEL_URL, status=500)
+    await _setup(hass, aioclient_mock, parcels)
+    await _update(hass, aioclient_mock, freezer, parcels)
+    requested = [
+        call[1].path.rsplit("/", 1)[1]
+        for call in aioclient_mock.mock_calls
+        if "/parcel/" in call[1].path
+    ]
+    assert requested[:2] == ["u1_p5", "u1_p6"]
+    assert len(requested) == 5
+
+
 async def test_single_update_failure(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
@@ -684,6 +744,57 @@ async def test_diagnostics(
         assert secret not in text
     assert diagnostics["parcels"][0]["status"] == "in_transit"
     assert diagnostics["parcels"][0]["raw"]["carrier"] == "DHL"
+
+
+async def test_diagnostics_hide_unknown_fields(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Of fields the integration does not know only the type is shown."""
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        [
+            _parcel(
+                receiver="Max Muster",
+                zip=50667,
+                verlauf=json.dumps([{"text": "Bei Nachbar Meier", "code": "C1"}]),
+                is_express=False,
+                note="",
+            )
+        ],
+    )
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    raw = diagnostics["parcels"][0]["raw"]
+    assert raw["receiver"] == "<str>"
+    assert raw["zip"] == "<int>"
+    assert raw["verlauf"] == [{"text": "<str>", "code": "C1"}]
+    assert raw["is_express"] is False
+    assert raw["note"] == ""
+    assert raw["currentState"] == 1
+    assert raw["prophesy_range"] == {"start": _ts(4), "end": _ts(6)}
+    assert raw["path"][0]["code"] == "CODE_IN_TRANSIT"
+
+
+async def test_logs_contain_no_personal_data(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Neither failed updates nor invalid parcels log personal data."""
+    caplog.set_level("DEBUG", logger="custom_components.parcello")
+    await _setup(hass, aioclient_mock, [_parcel(), {"name": "Max Muster"}])
+    await _update(hass, aioclient_mock, freezer, status=500)
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.parcello")
+    ]
+    assert any("Skipping an invalid parcel" in message for message in messages)
+    assert any("Error fetching parcello" in message for message in messages)
+    for message in messages:
+        for secret in (EMAIL, TOKEN, "Max Muster"):
+            assert secret not in message
 
 
 async def test_unload(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
