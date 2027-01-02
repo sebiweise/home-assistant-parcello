@@ -36,6 +36,7 @@ from .const import (
     CONF_USER_ID,
     DOMAIN,
     SERVICE_ADD_PARCEL,
+    SERVICE_GET_PARCELS,
     SERVICE_REMOVE_PARCEL,
 )
 from .coordinator import ParcelloCoordinator
@@ -48,6 +49,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type ParcelloConfigEntry = ConfigEntry[ParcelloCoordinator]
 
+GET_PARCELS_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
 ADD_PARCEL_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -145,6 +147,18 @@ def _async_api_error(
 
 @callback
 def _async_register_services(hass: HomeAssistant) -> None:
+    async def _handle_get_parcels(call: ServiceCall) -> ServiceResponse:
+        # The parcels of the last update, without a request to Parcello.
+        return {
+            "parcels": [
+                {ATTR_CONFIG_ENTRY_ID: entry.entry_id, **parcel.as_dict()}
+                for entry in _async_get_entries(
+                    hass, call.data.get(ATTR_CONFIG_ENTRY_ID)
+                )
+                for parcel in (entry.runtime_data.data or {}).values()
+            ]
+        }
+
     async def _handle_add_parcel(call: ServiceCall) -> ServiceResponse:
         entries = _async_get_entries(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
         if len(entries) > 1:
@@ -211,6 +225,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 translation_placeholders={"tracking_id": tracking_id},
             )
 
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_PARCELS,
+        _handle_get_parcels,
+        schema=GET_PARCELS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_ADD_PARCEL,

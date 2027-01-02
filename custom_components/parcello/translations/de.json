@@ -203,6 +203,16 @@
         }
       }
     },
+    "get_parcels": {
+      "name": "Sendungen abrufen",
+      "description": "Gibt alle Sendungen der letzten Aktualisierung mit ihrem ganzen Sendungsverlauf zurück, auch zugestellte ohne Sensor.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Optional, sonst alle Konten."
+        }
+      }
+    },
     "remove_parcel": {
       "name": "Sendung entfernen",
       "description": "Löscht eine Sendung aus dem Parcello-Konto.",

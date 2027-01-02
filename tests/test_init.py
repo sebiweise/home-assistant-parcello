@@ -651,6 +651,48 @@ async def test_calendar(
     assert dt_util.parse_datetime(events[0]["end"]) == NOW + timedelta(hours=6)
 
 
+async def test_get_parcels(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The service returns all parcels with their history."""
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        [_parcel(), _parcel("u1_p2", name="Alt", currentState=0, prophesy_range={})],
+        **{CONF_DELIVERED_DAYS: 0},
+    )
+    requests = len(aioclient_mock.mock_calls)
+    result = await hass.services.async_call(
+        DOMAIN, "get_parcels", {}, blocking=True, return_response=True
+    )
+    assert len(aioclient_mock.mock_calls) == requests
+    first, second = result["parcels"]
+    assert first == {
+        "config_entry_id": entry.entry_id,
+        "parcel_id": "u1_p1",
+        "tracking_id": "TNu1_p1",
+        "name": "Schuhe",
+        "carrier": "DHL",
+        "status": "in_transit",
+        "outgoing": False,
+        "pickup": False,
+        "rescheduled": False,
+        "delivery_start": (NOW + timedelta(hours=4)).isoformat(),
+        "delivery_end": (NOW + timedelta(hours=6)).isoformat(),
+        "tracking_url": None,
+        "events": [
+            {
+                "code": "CODE_IN_TRANSIT",
+                "message": "Im Paketzentrum",
+                "timestamp": (NOW - timedelta(hours=2)).isoformat(),
+                "location": "Köln",
+            }
+        ],
+    }
+    assert second["status"] == "delivered"
+    assert second["delivery_start"] is None
+
+
 async def test_add_parcel(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:

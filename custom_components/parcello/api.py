@@ -141,6 +141,24 @@ class Parcel:
         """Return the latest entry of the tracking history."""
         return self.events[0] if self.events else None
 
+    def as_dict(self) -> dict[str, Any]:
+        """Return the parcel with its whole history for a service response."""
+        start, end = self.delivery_start, self.delivery_end
+        return {
+            "parcel_id": self.id,
+            "tracking_id": self.tracking_id,
+            "name": self.name,
+            "carrier": self.carrier,
+            "status": self.status,
+            "outgoing": self.outgoing,
+            "pickup": self.pickup,
+            "rescheduled": self.rescheduled,
+            "delivery_start": start.isoformat() if start else None,
+            "delivery_end": end.isoformat() if end else None,
+            "tracking_url": self.tracking_url,
+            "events": [event.as_dict() for event in self.events],
+        }
+
     @classmethod
     def from_api(cls, data: Mapping[str, Any]) -> Parcel:
         """Create a parcel from the API response.
