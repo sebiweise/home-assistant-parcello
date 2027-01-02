@@ -68,6 +68,7 @@ EVENT_STATUS_CHANGED: Final = "parcello_status_changed"
 
 # Services
 SERVICE_ADD_PARCEL: Final = "add_parcel"
+SERVICE_GET_PARCELS: Final = "get_parcels"
 SERVICE_REMOVE_PARCEL: Final = "remove_parcel"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_TRACKING_ID: Final = "tracking_id"

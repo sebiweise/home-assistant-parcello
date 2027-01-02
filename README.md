@@ -93,6 +93,22 @@ Für erwartete Sendungen zählen alle Status außer `delivered` und `returned`; 
 
 ## Services
 
+### `parcello.get_parcels`
+
+Gibt alle Sendungen der letzten Aktualisierung mit ihrem ganzen Sendungsverlauf zurück, auch zugestellte, die keinen
+Sensor mehr haben. Der Service fragt Parcello nicht erneut ab.
+
+```yaml
+action: parcello.get_parcels
+data:
+  config_entry_id: abc123    # optional, sonst alle Konten
+response_variable: result
+```
+
+`result.parcels` ist eine Liste. Jede Sendung enthält `config_entry_id`, `parcel_id`, `tracking_id`, `name`, `carrier`,
+`status`, `outgoing`, `pickup`, `rescheduled`, `delivery_start`, `delivery_end`, `tracking_url` und `events`, das neueste
+Ereignis zuerst (je `code`, `message`, `timestamp`, `location`).
+
 ### `parcello.add_parcel`
 
 Fügt dem Parcello-Konto eine Sendung hinzu. Ohne `carrier` erkennt Parcello den Paketdienst anhand der Sendungsnummer. Wie in der App bekommt die Sendung die Standard-Lieferadresse des Kontos (die als Favorit markierte eigene Adresse). Ist im Konto keine hinterlegt, zeigt Parcello die Sendung mit dem Status `no_address` an.
